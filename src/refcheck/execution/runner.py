@@ -3,11 +3,13 @@ from collections.abc import Callable
 from copy import deepcopy
 from typing import Any
 
+import shutil
+import subprocess
+
 from hypothesis import given, settings
 
 from refcheck.generators.input_generation import generate_inputs_strategies
 from refcheck.models import ExecutionResult
-
 
 def _execute(func: Callable, args: tuple[Any, ...]) -> ExecutionResult:
     # Setup failures must not be mistaken for target-function failures.
@@ -65,3 +67,20 @@ def run_generated_inputs(
         run_case()
 
     return results
+
+def run_hypofuzz(workers: int = 1) -> None:
+    executable = shutil.which("hypothesis")
+    if executable is None:
+        raise RuntimeError(
+            "Hypothesis is not installed or not available in PATH. "
+            "Please install Hypothesis to run the hypofuzz command."
+        )
+
+    subprocess.run([executable, "fuzz",
+            "-n",
+            str(workers),
+            "--",
+            "src/refcheck/exposed_module.py"
+            ],
+
+            check=True,)

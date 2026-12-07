@@ -4,8 +4,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from refcheck.campaign.campaign_handler import store_configuration
+from refcheck.checkers.compare import compare
 from refcheck.execution.runner import run_hypofuzz
+from refcheck.loader.loader import load_function_from_file
 from refcheck.models import ComparisonResults
+from refcheck.recorder.recording import CaseRecorder
 
 
 def print_results(results: dict[str, ComparisonResults]) -> None:
@@ -41,14 +44,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--output",
         type=Path,
         metavar="PATH",
-        help="Write a JSON report (replaces an existing file)",
-        default=Path("comparison_report.json"),
+        help="Append comparison cases as JSON Lines",
+        default=Path("comparison_report.jsonl"),
+    )
+    parser.add_argument(
+        "--engine",
+        choices=["hypothesis", "hypofuzz"],
+        default="hypofuzz",
+        help="Select the input generation engine (default: hypofuzz)",
     )
     parser.add_argument(
         "--max-cases",
         type=int,
         metavar="INT",
-        help="Generation budget (default: 100; cannot be used with --replay)",
+        help="Hypothesis generation budget (default: 100)",
     )
 
     options = parser.parse_args(argv)
@@ -61,11 +70,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         "migrated_function_path": options.modified_func_path,
         "output_report_path": str(options.output.resolve()),
         "max_cases": options.max_cases,
+        "engine": options.engine,
     }
 
     store_configuration(config)
 
-    run_hypofuzz()
+    if config["engine"] == "hypofuzz":
+        print("Running hypofuzz...")
+        run_hypofuzz()
+
+    else:
+        print("Running hypothesis...")
+        results = compare(
+            original_func=load_function_from_file(config["original_function_path"]),
+            migrated_func=load_function_from_file(config["migrated_function_path"]),
+            max_cases=config["max_cases"] or 100,
+        )
+
+        recorder = CaseRecorder(config["output_report_path"])
+        for result in results.values():
+            recorder.record_case(result.execution_Result_original.arguments, result)
+        print_results(results)
 
     return 0
 

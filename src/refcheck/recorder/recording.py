@@ -12,7 +12,7 @@ class CaseRecorder:
 
         self.case_counter :int = 0
 
-    def record_case(self, input_data, output_data) -> None:
+    def record_case(self, output_data) -> None:
         
         self.case_counter += 1
         case_name = f"case_{self.case_counter}"

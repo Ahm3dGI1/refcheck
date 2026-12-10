@@ -13,7 +13,7 @@ def keep_value(value: int) -> int:
 
 
 def sort_in_place(values: list[int]) -> list[int]:
-    """Requires explicit inputs: list annotations are not generated yet."""
+    """Sort the caller's list and return it."""
     values.sort()
     return values
 

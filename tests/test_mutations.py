@@ -13,16 +13,30 @@ class MutationTests(unittest.TestCase):
         def copied(values):
             return sorted(values)
 
-        inputs = {"case": [[3, 1, 2]]}
-        result = compare(in_place, copied, inputs)["case"]
+        inputs = ([3, 1, 2],)
+        result = compare(in_place, copied, inputs)
 
         self.assertFalse(result.return_diff)
         self.assertEqual(
             result.mutation_diff,
             {0: {"original_value": [1, 2, 3], "migrated_value": [3, 1, 2]}},
         )
-        self.assertEqual(inputs, {"case": [[3, 1, 2]]})
+        self.assertEqual(inputs, ([3, 1, 2],))
         self.assertEqual(result.execution_Result_original.arguments, ([3, 1, 2],))
+
+    def test_only_the_changed_argument_is_reported(self):
+        def append(value, items):
+            items.append(value)
+
+        def unchanged(value, items):
+            pass
+
+        result = compare(append, unchanged, (2, [1]))
+
+        self.assertEqual(
+            result.mutation_diff,
+            {1: {"original_value": [1, 2], "migrated_value": [1]}},
+        )
 
     def test_mutations_are_compared_when_both_functions_raise(self):
         def mutate_and_raise(values):
@@ -32,7 +46,7 @@ class MutationTests(unittest.TestCase):
         def just_raise(values):
             raise ValueError("invalid")
 
-        result = compare(mutate_and_raise, just_raise, {"case": [[]]})["case"]
+        result = compare(mutate_and_raise, just_raise, ([],))
 
         self.assertFalse(result.return_diff)
         self.assertEqual(
@@ -48,7 +62,7 @@ class MutationTests(unittest.TestCase):
         def unchanged(values):
             return None
 
-        result = compare(mutate_and_raise, unchanged, {"case": [[]]})["case"]
+        result = compare(mutate_and_raise, unchanged, ([],))
 
         self.assertTrue(result.return_diff)
         self.assertEqual(
@@ -61,7 +75,7 @@ class MutationTests(unittest.TestCase):
             values.append(1)
             raise ValueError("invalid")
 
-        result = compare(mutate_and_raise, mutate_and_raise, {"case": [[]]})["case"]
+        result = compare(mutate_and_raise, mutate_and_raise, ([],))
 
         self.assertFalse(result.return_diff)
         self.assertEqual(result.mutation_diff, {})
@@ -99,7 +113,7 @@ class MutationTests(unittest.TestCase):
         def identity(value):
             return value
 
-        result = compare(identity, identity, {"nan": [float("nan")]})["nan"]
+        result = compare(identity, identity, (float("nan"),))
 
         self.assertFalse(result.return_diff)
         self.assertEqual(result.mutation_diff, {})
@@ -111,12 +125,11 @@ class MutationTests(unittest.TestCase):
         def assign_zero(values):
             values[0] = 0.0
 
-        # A NaN versus a number must remain different, including inside a list.
-        result = compare(assign_nan, assign_zero, {"case": [[1.0]]})["case"]
+        result = compare(assign_nan, assign_zero, ([1.0],))
 
         self.assertEqual(set(result.mutation_diff), {0})
 
     def test_empty_argument_snapshots_are_checked(self):
-        result = compare(lambda: None, lambda: None, {"case": []})["case"]
+        result = compare(lambda: None, lambda: None, ())
 
         self.assertEqual(result.mutation_diff, {})

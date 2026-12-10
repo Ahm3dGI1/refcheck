@@ -1,4 +1,4 @@
-"""Pairs with explicit edge cases: run with python -m benchmarks.comparison_cases."""
+"""Run the same edge cases on every run with python -m benchmarks.comparison_cases."""
 
 from refcheck.checkers.compare import compare
 
@@ -66,37 +66,45 @@ def record_changed(value: int) -> dict[str, int]:
     return {"value": value + 1}
 
 
+def read_count(record: dict[str, int]) -> int:
+    return record.get("count", 0)
+
+
+def remove_count(record: dict[str, int]) -> int:
+    """Return the same count but remove it from the caller's dictionary."""
+    return record.pop("count", 0)
+
+
 CASES = [
-    (
-        "equivalent",
-        double_original,
-        double_equivalent,
-        {"negative": [-3], "zero": [0], "positive": [3]},
-    ),
-    ("changed return", double_original, double_changed, {"zero": [0]}),
-    (
-        "boundary regression",
-        boundary_original,
-        boundary_changed,
-        {"negative": [-1], "boundary": [0], "positive": [1]},
-    ),
+    ("equivalent", double_original, double_equivalent, [(-3,), (0,), (3,)]),
+    ("changed return", double_original, double_changed, [(0,)]),
+    ("boundary regression", boundary_original, boundary_changed, [(-1,), (0,), (1,)]),
     (
         "return versus exception",
         divide_original,
         divide_changed,
-        {"normal": [4.0, 2.0], "zero divisor": [4.0, 0.0]},
+        [(4.0, 2.0), (4.0, 0.0)],
     ),
-    ("same exception", reject_original, reject_equivalent, {"invalid": [1]}),
-    ("different exception type", reject_original, reject_changed, {"invalid": [1]}),
-    ("exception versus text", reject_original, return_error_text, {"invalid": [1]}),
-    ("NaN equivalence", nan_original, nan_equivalent, {"nan": [0.0]}),
-    ("structured return", record_original, record_changed, {"zero": [0]}),
+    ("same exception", reject_original, reject_equivalent, [(1,)]),
+    ("different exception type", reject_original, reject_changed, [(1,)]),
+    ("exception versus text", reject_original, return_error_text, [(1,)]),
+    ("NaN equivalence", nan_original, nan_equivalent, [(0.0,)]),
+    ("structured return", record_original, record_changed, [(0,)]),
+    ("argument mutation", read_count, remove_count, [({},), ({"count": 0},)]),
 ]
 
 
 if __name__ == "__main__":
-    for label, original, migrated, inputs in CASES:
-        print(f"\n{label}:")
-        for case_name, result in compare(original, migrated, inputs).items():
-            status = "DIFFERENT" if result.return_diff else "MATCH"
-            print(f"  {case_name}: {status}")
+    for label, original, migrated, examples in CASES:
+        print(f"\n{label}")
+        for inputs in examples:
+            result = compare(original, migrated, inputs)
+            if result.return_diff:
+                status = "DIFFERENT (outcome)"
+            elif result.mutation_diff:
+                status = "DIFFERENT (arguments)"
+            elif result.mutation_diff is None:
+                status = "INCOMPLETE"
+            else:
+                status = "MATCH"
+            print(f"  {inputs!r}  {status}")

@@ -2,7 +2,7 @@ from collections.abc import Callable
 from typing import Any
 
 from refcheck.checkers.performance import get_performance
-from refcheck.execution.runner import run_generated_inputs
+from refcheck.execution.runner import execute_pair
 from refcheck.models import ComparisonResults, ExecutionResult
 from refcheck.value_comparison import values_differ
 
@@ -19,39 +19,35 @@ def _outcomes_differ(original: ExecutionResult, migrated: ExecutionResult) -> bo
 def compare(
     original_func: Callable,
     migrated_func: Callable,
-    input_data: dict[str, list[Any]] | None = None,
-    *,
-    max_cases: int = 100,
-) -> dict[str, ComparisonResults]:
+    inputs: tuple[Any, ...],
+) -> ComparisonResults:
     """Compare returns and exceptions using explicit or generated inputs."""
-    results = run_generated_inputs(
-        original_func, migrated_func, max_cases, input_data=input_data
+    original, migrated = execute_pair(
+        original_func,
+        migrated_func,
+        inputs,
     )
-    return {
-        case_name: ComparisonResults(
-            execution_Result_original=original,
-            execution_Result_migrated=migrated,
-            return_diff=_outcomes_differ(original, migrated),
-            performance_original=None,
-            performance_migrated=None,
-        )
-        for case_name, (original, migrated) in results.items()
-    }
 
+    return ComparisonResults(
+        execution_Result_original=original,
+        execution_Result_migrated=migrated,
+        return_diff=_outcomes_differ(original, migrated),
+        performance_original=None,
+        performance_migrated=None,
+    )
 
 def compare_with_performance(
     original_func: Callable,
     migrated_func: Callable,
-    input_data: dict[str, list[Any]] | None = None,
+    inputs: tuple[Any, ...],
     *,
-    max_cases: int = 100,
     num_executions: int = 1000,
 ) -> dict[str, ComparisonResults]:
     """Compare outcomes and average timings; exception cases are not timed."""
     if num_executions < 1:
         raise ValueError("num_executions must be positive")
-    results = run_generated_inputs(
-        original_func, migrated_func, max_cases, input_data=input_data
+    results = execute_pair(
+        original_func, migrated_func, inputs
     )
     comparison_results = {}
     for case_name, (original, migrated) in results.items():

@@ -34,7 +34,7 @@ class Campaign:
         result = compare(
             self.original_function,
             self.migrated_function,
-            input_data=inputs,
+            inputs=inputs,
         )
 
         self.recorder.record_case(result)

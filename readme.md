@@ -40,9 +40,10 @@ from refcheck.checkers.compare import compare
 values = [3, 1, 2]
 result = compare(sort_copy, sort_in_place, (values,))
 
-print(result.return_diff)    # False
-print(result.mutation_diff)  # {0: {'original_value': [3, 1, 2], 'migrated_value': [1, 2, 3]}}
-print(values)                # [3, 1, 2]
+print(result.return_diff)  # False
+print(result.mutation_diff[0]["original_value"])  # [3, 1, 2]
+print(result.mutation_diff[0]["migrated_value"])  # [1, 2, 3]
+print(values)  # [3, 1, 2]
 ```
 
 `compare()` takes one tuple of positional arguments and returns one
@@ -54,12 +55,13 @@ returns, a return versus an exception, and differences in exception type or
 message. `mutation_diff` compares the final arguments by position. An empty
 dictionary means the final values match, even if both functions changed them.
 
-## Generate cases from the CLI
+To measure the same case, use `compare_with_performance()` from
+`refcheck.checkers.compare`. After the initial comparison, it calls each
+function `num_executions` more times (default 1,000). `performance_original`
+and `performance_migrated` give the average seconds per call, excluding
+argument copying. If either initial call raises, both timings are `None`.
 
-**Current limitation** — Both campaign engines stop at the first case because
-`Campaign.evaluate_case()` still calls `compare()` with the old `input_data`
-keyword. The examples above work independently. The timing helper also still
-expects the old batch result.
+## Generate cases from the CLI
 
 The CLI takes two function references, either `module:function` or
 `.\path\file.py:function`. It generates argument tuples from the original

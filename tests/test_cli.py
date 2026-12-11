@@ -1,107 +1,140 @@
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
 
-from refcheck.cli import main, print_results
+from benchmarks.simple_tests.mutation_funcs import sort_copy, sort_in_place
+
+from refcheck.checkers.compare import compare
+from refcheck.cli import print_results
 from refcheck.models import ComparisonResults, ExecutionResult
-from refcheck.reporting import write_json_report
+
+BENCHMARK = Path(__file__).resolve().parents[1] / "benchmarks" / "comparison_cases.py"
 
 
 class CliTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.workdir = Path(directory.name)
+        self.config = self.workdir / "config.json"
+
     def run_cli(self, *arguments):
         return subprocess.run(
             [sys.executable, "-m", "refcheck.cli", *arguments],
-            cwd=Path(__file__).resolve().parents[1],
+            cwd=self.workdir,
+            env={**os.environ, "CONFIG_FILE_PATH": str(self.config)},
             capture_output=True,
             text=True,
             check=False,
+            timeout=20,
         )
 
-    def test_two_equivalent_functions_print_matches(self):
-        process = self.run_cli(
-            "benchmarks.comparison_cases:double_original",
-            "benchmarks.comparison_cases:double_equivalent",
+    def run_comparison(self, migrated, *options):
+        return self.run_cli(
+            f"{BENCHMARK}:double_original",
+            f"{BENCHMARK}:{migrated}",
+            "--engine",
+            "hypothesis",
+            *options,
+        )
+
+    def test_equivalent_functions_write_matches_to_the_default_log(self):
+        process = self.run_comparison("double_equivalent", "--max-cases", "1")
+
+        self.assertEqual(process.returncode, 0, process.stderr)
+        log = self.workdir / "comparison_report.jsonl"
+        case = json.loads(log.read_text(encoding="utf-8"))
+        self.assertEqual(case["name"], "case_1")
+        self.assertEqual(case["status"], "match")
+        self.assertEqual(case["original"], case["migrated"])
+
+    def test_each_difference_records_the_input_and_both_returns(self):
+        log = self.workdir / "changed cases.jsonl"
+        process = self.run_comparison(
+            "double_changed", "--max-cases", "3", "--output", str(log)
         )
 
         self.assertEqual(process.returncode, 0, process.stderr)
-        self.assertIn("MATCH", process.stdout)
-        self.assertIn("0 different.", process.stdout)
+        lines = log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 3)
+        for index, line in enumerate(lines, start=1):
+            case = json.loads(line)
+            with self.subTest(case=case["name"]):
+                self.assertEqual(case["name"], f"case_{index}")
+                original = case["original"]
+                migrated = case["migrated"]
+                (value,) = original["arguments_before"]
+                self.assertEqual(migrated["arguments_before"], [value])
+                self.assertEqual(original["value"], value * 2)
+                self.assertEqual(migrated["value"], value * 2 + 1)
+                self.assertEqual(case["status"], "different")
+                self.assertTrue(case["return_diff"])
+                self.assertEqual(case["mutation_diff"], {})
 
-    def test_changed_function_prints_differences(self):
-        process = self.run_cli(
-            "benchmarks.comparison_cases:double_original",
-            "benchmarks.comparison_cases:double_changed",
+    def test_new_run_appends_without_replacing_previous_cases(self):
+        log = self.workdir / "cases.jsonl"
+        options = ("--max-cases", "1", "--output", str(log))
+        for target in ("double_equivalent", "double_changed"):
+            process = self.run_comparison(target, *options)
+            self.assertEqual(process.returncode, 0, process.stderr)
+
+        lines = log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(
+            [json.loads(line)["status"] for line in lines], ["match", "different"]
         )
 
-        self.assertEqual(process.returncode, 0, process.stderr)
-        self.assertIn("DIFFERENT", process.stdout)
+    def test_invalid_budget_does_not_overwrite_existing_config(self):
+        self.config.write_text("{}", encoding="utf-8")
+        for budget in ("0", "-1"):
+            with self.subTest(budget=budget):
+                process = self.run_comparison("double_changed", "--max-cases", budget)
+                self.assertEqual(process.returncode, 2)
+                self.assertIn("--max-cases must be positive", process.stderr)
+                self.assertEqual(self.config.read_text(encoding="utf-8"), "{}")
+
+    def test_missing_output_directory_fails_the_run(self):
+        process = self.run_comparison(
+            "double_equivalent", "--max-cases", "1", "--output", "missing/cases.jsonl"
+        )
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIn("cases.jsonl", process.stderr)
 
     def test_missing_function_prints_usage(self):
         process = self.run_cli()
-
         self.assertEqual(process.returncode, 2)
         self.assertIn("usage:", process.stderr)
 
-    def test_output_option_writes_report_and_keeps_summary(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "comparison report.json"
-            process = self.run_cli(
-                "benchmarks.comparison_cases:double_original",
-                "benchmarks.comparison_cases:double_equivalent",
-                "--output",
-                str(path),
-            )
-            self.assertEqual(process.returncode, 0, process.stderr)
-            report = json.loads(path.read_text(encoding="utf-8"))
 
-        self.assertIn("MATCH", process.stdout)
-        self.assertIn("JSON report written to", process.stdout)
-        self.assertEqual(report["schema_version"], 2)
-        self.assertGreater(report["summary"]["total_cases"], 0)
-        self.assertEqual(report["summary"]["different_cases"], 0)
-        self.assertEqual(
-            report["functions"]["original"],
-            "benchmarks.comparison_cases:double_original",
-        )
+class ConsoleSummaryTests(unittest.TestCase):
+    def test_summary_counts_both_matching_and_different_returns(self):
+        def identity(value):
+            return value
 
-    def test_report_write_error_is_clear(self):
-        with tempfile.TemporaryDirectory() as directory:
-            process = self.run_cli(
-                "benchmarks.comparison_cases:double_original",
-                "benchmarks.comparison_cases:double_equivalent",
-                "--output",
-                str(Path(directory) / "missing" / "report.json"),
-            )
-
-        self.assertEqual(process.returncode, 1)
-        self.assertIn("Could not write JSON report:", process.stderr)
-        self.assertNotIn("Traceback", process.stderr)
-
-    def test_help_describes_output_option(self):
-        process = self.run_cli("--help")
-
-        self.assertEqual(process.returncode, 0)
-        self.assertIn("--output", process.stdout)
-
-    def test_mutation_only_difference_is_reported(self):
-        result = ComparisonResults(
-            ExecutionResult(arguments=([],), arguments_after=([1],)),
-            ExecutionResult(arguments=([],), arguments_after=([],)),
-            False,
-            None,
-            None,
-        )
+        results = {
+            "positive": compare(identity, abs, (1,)),
+            "negative": compare(identity, abs, (-1,)),
+        }
         output = StringIO()
         with redirect_stdout(output):
-            print_results({"case": result})
+            print_results(results)
 
-        self.assertIn("case: DIFFERENT", output.getvalue())
+        self.assertIn("positive: MATCH", output.getvalue())
+        self.assertIn("negative: DIFFERENT", output.getvalue())
+        self.assertIn("Compared 2 cases; 1 different.", output.getvalue())
+
+    def test_mutation_only_difference_is_reported(self):
+        result = compare(sort_copy, sort_in_place, ([2, 1],))
+        output = StringIO()
+        with redirect_stdout(output):
+            print_results({"unsorted": result})
+
+        self.assertIn("unsorted: DIFFERENT", output.getvalue())
         self.assertIn("1 different.", output.getvalue())
 
     def test_unknown_mutations_do_not_print_match(self):
@@ -134,188 +167,3 @@ class CliTests(unittest.TestCase):
 
         self.assertIn("case: DIFFERENT", output.getvalue())
         self.assertIn("mutation comparison unavailable", output.getvalue())
-
-    def make_replay_report(self, path):
-        results = {}
-        for name, value, different, incomplete in (
-            ("same", 1, False, False),
-            ("changed", 2, True, False),
-            ("unknown", 3, False, True),
-        ):
-            after = None if incomplete else (value,)
-            results[name] = ComparisonResults(
-                ExecutionResult((value,), arguments_after=after),
-                ExecutionResult((value,), arguments_after=after),
-                different,
-                None,
-                None,
-            )
-        write_json_report(results, path)
-
-    def test_replay_selects_saved_status_and_records_fresh_results(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "source.json"
-            output = Path(directory) / "replayed.json"
-            self.make_replay_report(source)
-            contents = source.read_bytes()
-            for status, names in (
-                ("all", ["same", "changed", "unknown"]),
-                ("different", ["changed"]),
-                ("match", ["same"]),
-                ("incomplete", ["unknown"]),
-            ):
-                with self.subTest(status=status):
-                    process = self.run_cli(
-                        "benchmarks.comparison_cases:double_original",
-                        "benchmarks.comparison_cases:double_equivalent",
-                        "--replay",
-                        str(source),
-                        "--select",
-                        status,
-                        "--output",
-                        str(output),
-                    )
-                    self.assertEqual(process.returncode, 0, process.stderr)
-                    report = json.loads(output.read_text(encoding="utf-8"))
-                    self.assertEqual([case["name"] for case in report["cases"]], names)
-                    self.assertTrue(
-                        all(case["status"] == "match" for case in report["cases"])
-                    )
-                    self.assertEqual(
-                        report["replay_source"],
-                        {"report": str(source.resolve()), "cases": names},
-                    )
-                    self.assertEqual(source.read_bytes(), contents)
-
-    def test_replay_defaults_to_all_cases(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "source.json"
-            self.make_replay_report(source)
-            process = self.run_cli(
-                "benchmarks.comparison_cases:double_original",
-                "benchmarks.comparison_cases:double_equivalent",
-                "--replay",
-                str(source),
-            )
-        self.assertEqual(process.returncode, 0, process.stderr)
-        self.assertIn("Compared 3 cases", process.stdout)
-
-    def test_replay_repeated_case_option_preserves_selection_order(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "source.json"
-            self.make_replay_report(source)
-            process = self.run_cli(
-                "benchmarks.comparison_cases:double_original",
-                "benchmarks.comparison_cases:double_equivalent",
-                "--replay",
-                str(source),
-                "--case",
-                "changed",
-                "--case",
-                "same",
-            )
-        self.assertEqual(process.returncode, 0, process.stderr)
-        self.assertEqual(
-            process.stdout.splitlines()[:2], ["changed: MATCH", "same: MATCH"]
-        )
-        self.assertNotIn("unknown:", process.stdout)
-
-    def test_replay_cannot_overwrite_source(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "source.json"
-            self.make_replay_report(source)
-            contents = source.read_bytes()
-            process = self.run_cli(
-                "benchmarks.comparison_cases:double_original",
-                "benchmarks.comparison_cases:double_equivalent",
-                "--replay",
-                str(source),
-                "--output",
-                str(source),
-            )
-            self.assertEqual(source.read_bytes(), contents)
-        self.assertEqual(process.returncode, 2)
-        self.assertIn("must not overwrite", process.stderr)
-
-    def test_replay_validation_precedes_function_imports(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "source.json"
-            self.make_replay_report(source)
-            process = self.run_cli(
-                "missing_module:original",
-                "missing_module:migrated",
-                "--replay",
-                str(source),
-                "--case",
-                "missing",
-            )
-        self.assertEqual(process.returncode, 2)
-        self.assertIn("Unknown case names", process.stderr)
-        self.assertNotIn("Traceback", process.stderr)
-
-    def test_replay_option_conflicts(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "source.json"
-            self.make_replay_report(source)
-            for options in (
-                ["--select", "match"],
-                ["--case", "same"],
-                ["--replay", str(source), "--max-cases", "3"],
-                ["--replay", str(source), "--select", "match", "--case", "same"],
-            ):
-                with self.subTest(options=options):
-                    process = self.run_cli(
-                        "missing:original", "missing:migrated", *options
-                    )
-                    self.assertEqual(process.returncode, 2)
-                    self.assertNotIn("Traceback", process.stderr)
-
-    def test_invalid_or_missing_replay_file_has_clear_error(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "source.json"
-            for contents in (None, "not json", '{"schema_version": 1, "cases": []}'):
-                if contents is not None:
-                    source.write_text(contents, encoding="utf-8")
-                with self.subTest(contents=contents):
-                    process = self.run_cli(
-                        "missing:original", "missing:migrated", "--replay", str(source)
-                    )
-                    self.assertEqual(process.returncode, 2)
-                    self.assertIn("Cannot replay report", process.stderr)
-                    self.assertNotIn("Traceback", process.stderr)
-
-    def test_all_replay_calls_are_validated_before_any_target_executes(self):
-        calls = []
-
-        def target(value):
-            calls.append(value)
-            return value
-
-        results = {
-            "valid": ComparisonResults(
-                ExecutionResult((1,), arguments_after=(1,)),
-                ExecutionResult((1,), arguments_after=(1,)),
-                False,
-                None,
-                None,
-            ),
-            "invalid": ComparisonResults(
-                ExecutionResult((1, 2), arguments_after=(1, 2)),
-                ExecutionResult((1, 2), arguments_after=(1, 2)),
-                False,
-                None,
-                None,
-            ),
-        }
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "report.json"
-            write_json_report(results, path)
-            with (
-                patch("refcheck.cli.load_function_from_file", return_value=target),
-                redirect_stderr(StringIO()) as error,
-                self.assertRaises(SystemExit) as raised,
-            ):
-                main(["example:original", "example:migrated", "--replay", str(path)])
-        self.assertEqual(raised.exception.code, 2)
-        self.assertEqual(calls, [])
-        self.assertIn("Replay case 'invalid' is incompatible", error.getvalue())

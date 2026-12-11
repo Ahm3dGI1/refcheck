@@ -18,9 +18,7 @@ class LoaderTests(unittest.TestCase):
 
         if os.name != "nt":
             self.skipTest("Windows path syntax")
-        function = load_function_from_file(
-            r".\src\refcheck\checkers\compare:compare"
-        )
+        function = load_function_from_file(r".\src\refcheck\checkers\compare:compare")
         self.assertEqual(function.__name__, "compare")
 
     def test_absolute_file_with_spaces_and_dataclass(self):

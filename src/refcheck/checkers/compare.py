@@ -21,7 +21,11 @@ def compare(
     migrated_func: Callable,
     inputs: tuple[Any, ...],
 ) -> ComparisonResults:
-    """Compare returns and exceptions using explicit or generated inputs."""
+    """Compare both functions on one tuple of positional arguments.
+
+    Each function receives its own copy. The result reports differences in
+    return values, raised exceptions, and the final argument values.
+    """
     original, migrated = execute_pair(
         original_func,
         migrated_func,
@@ -36,6 +40,7 @@ def compare(
         performance_migrated=None,
     )
 
+
 def compare_with_performance(
     original_func: Callable,
     migrated_func: Callable,
@@ -46,9 +51,7 @@ def compare_with_performance(
     """Compare outcomes and average timings; exception cases are not timed."""
     if num_executions < 1:
         raise ValueError("num_executions must be positive")
-    results = execute_pair(
-        original_func, migrated_func, inputs
-    )
+    results = execute_pair(original_func, migrated_func, inputs)
     comparison_results = {}
     for case_name, (original, migrated) in results.items():
         original_time = None

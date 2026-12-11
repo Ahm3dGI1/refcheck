@@ -16,9 +16,7 @@ def generate_inputs_strategies(func):
             inspect.Parameter.POSITIONAL_ONLY,
             inspect.Parameter.POSITIONAL_OR_KEYWORD,
         ):
-            raise ValueError(
-                f"{name}: only fixed positional parameters are supported"
-            )
+            raise ValueError(f"{name}: only fixed positional parameters are supported")
 
         if name not in hints:
             raise ValueError(f"{name}: missing type annotation")

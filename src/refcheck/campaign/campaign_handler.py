@@ -1,13 +1,14 @@
 import json
 import os
 from dataclasses import asdict, dataclass
-from typing import Literal, Any
+from typing import Any, Literal
 
 from refcheck.checkers.compare import compare
 from refcheck.generators.input_generation import generate_inputs_strategies
 from refcheck.loader.loader import load_function_from_file
 from refcheck.models import ComparisonResults
 from refcheck.recorder.recording import CaseRecorder
+
 
 @dataclass(frozen=True)
 class CampaignConfig:
@@ -16,6 +17,7 @@ class CampaignConfig:
     engine: Literal["hypothesis", "hypofuzz"]
     max_cases: int = 100
     output_report_path: str = "comparison_report.jsonl"
+
 
 class Campaign:
     def __init__(self, config: CampaignConfig):
@@ -38,6 +40,7 @@ class Campaign:
         self.recorder.record_case(result)
 
         return result
+
 
 def store_configuration(config: CampaignConfig) -> None:
     config_file_path = os.getenv("CONFIG_FILE_PATH", "config.json")

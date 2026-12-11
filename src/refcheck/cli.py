@@ -3,9 +3,13 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from refcheck.campaign.campaign_handler import Campaign, CampaignConfig, store_configuration
-from refcheck.models import ComparisonResults
+from refcheck.campaign.campaign_handler import (
+    Campaign,
+    CampaignConfig,
+    store_configuration,
+)
 from refcheck.execution.engine_runners import run_hypofuzz, run_hypothesis
+from refcheck.models import ComparisonResults
 
 
 def print_results(results: dict[str, ComparisonResults]) -> None:
@@ -80,7 +84,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("Running hypothesis...")
         campaign = Campaign(config)
         run_hypothesis(campaign)
-
 
     return 0
 

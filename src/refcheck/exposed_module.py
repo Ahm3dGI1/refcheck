@@ -5,7 +5,6 @@ from refcheck.campaign.campaign_handler import (
     load_configuration,
 )
 
-
 campaign = Campaign(load_configuration())
 
 

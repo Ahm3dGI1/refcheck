@@ -51,24 +51,18 @@ def compare_with_performance(
     """Compare outcomes and average timings; exception cases are not timed."""
     if num_executions < 1:
         raise ValueError("num_executions must be positive")
-    results = execute_pair(original_func, migrated_func, inputs)
-    comparison_results = {}
-    for case_name, (original, migrated) in results.items():
-        original_time = None
-        migrated_time = None
-        if original.exception_type is None and migrated.exception_type is None:
-            cases = {case_name: list(original.arguments)}
-            original_time = get_performance(original_func, cases, num_executions)[
-                case_name
-            ]
-            migrated_time = get_performance(migrated_func, cases, num_executions)[
-                case_name
-            ]
-        comparison_results[case_name] = ComparisonResults(
-            execution_Result_original=original,
-            execution_Result_migrated=migrated,
-            return_diff=_outcomes_differ(original, migrated),
-            performance_original=original_time,
-            performance_migrated=migrated_time,
-        )
-    return comparison_results
+    result = execute_pair(original_func, migrated_func, inputs)
+    original, migrated = result
+    original_time = None
+    migrated_time = None
+    if original.exception_type is None and migrated.exception_type is None:
+        original_time = get_performance(original_func, inputs, num_executions)
+        migrated_time = get_performance(migrated_func, inputs, num_executions)
+
+    return ComparisonResults(
+        execution_Result_original=original,
+        execution_Result_migrated=migrated,
+        return_diff=_outcomes_differ(original, migrated),
+        performance_original=original_time,
+        performance_migrated=migrated_time,
+    )

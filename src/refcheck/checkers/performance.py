@@ -8,7 +8,7 @@ def get_performance(
     func: Callable,
     inputs: tuple[Any, ...],
     num_executions: int = 1000,
-) -> dict[str, float]:
+) -> float:
     """Average elapsed seconds per call, excluding argument copying."""
     if num_executions < 1:
         raise ValueError("num_executions must be positive")

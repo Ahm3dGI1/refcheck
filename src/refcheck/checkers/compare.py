@@ -47,12 +47,11 @@ def compare_with_performance(
     inputs: tuple[Any, ...],
     *,
     num_executions: int = 1000,
-) -> dict[str, ComparisonResults]:
-    """Compare outcomes and average timings; exception cases are not timed."""
+) -> ComparisonResults:
+    """Compare one case and time both functions only if neither raises."""
     if num_executions < 1:
         raise ValueError("num_executions must be positive")
-    result = execute_pair(original_func, migrated_func, inputs)
-    original, migrated = result
+    original, migrated = execute_pair(original_func, migrated_func, inputs)
     original_time = None
     migrated_time = None
     if original.exception_type is None and migrated.exception_type is None:

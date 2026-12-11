@@ -1,161 +1,117 @@
 # refcheck
 
-Compare two Python functions using the same inputs. refcheck checks return values,
-exceptions, and changes to positional arguments. The Python API can also measure
-average execution time.
+Compare two Python functions on the same arguments. refcheck checks what
+each function returns or raises and what happens to its arguments.
 
-## Install
+## Run the examples
 
-Requires Python 3.10 or later. From the repository root:
+Use Python 3.11 or newer. From the repository root in PowerShell, run
 
 ```powershell
 python -m venv venv
 .\venv\Scripts\Activate.ps1
 python -m pip install -e .
+python -m benchmarks.comparison_cases
 ```
 
-## Command line
+Look for these two examples in the output.
 
-Run the included examples from the repository root:
+```text
+boundary regression
+  (-1,)  MATCH
+  (0,)  DIFFERENT (outcome)
+  (1,)  MATCH
 
-```powershell
-python -m refcheck.cli benchmarks.comparison_cases:double_original benchmarks.comparison_cases:double_changed --output report.json
+argument mutation
+  ({},)  MATCH
+  ({'count': 0},)  DIFFERENT (arguments)
 ```
 
-Each function reference can be an importable `module:function` or a file path:
+The first pair disagrees only at zero, where `>= 0` and `> 0` give different
+answers. In the second pair, both functions return `0`. One reads the
+`count` key with `get` and the other removes it with `pop`.
 
-```powershell
-python -m refcheck.cli .\benchmarks\comparison_cases.py:double_original .\benchmarks\comparison_cases.py:double_equivalent
-```
-
-The CLI uses a generation budget of 100 examples, configurable with `--max-cases`.
-Inputs are based on the original function's type annotations.
-Both functions receive independent copies of each case's
-arguments. It prints `MATCH`, `DIFFERENT`, or `INCOMPLETE` when mutation snapshots
-are unavailable and no other difference is known. Differences do not cause a
-nonzero exit code.
-
-Omit `--output` for terminal output only. A report replaces an existing file at
-the given path; the parent directory must exist. The CLI does not measure timing.
-Use `python -m refcheck.cli --help` for usage.
-
-## Python API
-
-Use named cases to check particular inputs. Each case contains a list of
-positional arguments; `[[3, 1, 2]]` passes one list argument.
+## Compare one case in Python
 
 ```python
-from refcheck.checkers.compare import compare, compare_with_performance
+from benchmarks.simple_tests.mutation_funcs import sort_copy, sort_in_place
+from refcheck.checkers.compare import compare
 
+values = [3, 1, 2]
+result = compare(sort_copy, sort_in_place, (values,))
 
-def original(values: list[int]) -> list[int]:
-    return sorted(values)
-
-
-def migrated(values: list[int]) -> list[int]:
-    values.sort()
-    return values
-
-
-cases = {"sorting": [[3, 1, 2]]}
-results = compare(original, migrated, cases)
-result = results["sorting"]
-
-print(result.return_diff)    # False: both return [1, 2, 3].
-print(result.mutation_diff)  # Argument 0 differs: only migrated sorts its input.
-
-timed = compare_with_performance(original, migrated, cases, num_executions=100)
-print(timed["sorting"].performance_original)  # Average seconds per call.
+print(result.return_diff)    # False
+print(result.mutation_diff)  # {0: {'original_value': [3, 1, 2], 'migrated_value': [1, 2, 3]}}
+print(values)                # [3, 1, 2]
 ```
 
-Omit `cases` to generate inputs: `compare(original, migrated, max_cases=100)`.
-Generation requires annotations on every parameter and supports fixed positional
-parameters, using Hypothesis's `st.from_type()` to resolve their types. Explicit
-cases do not require annotations. Both functions must accept the supplied call.
+`compare()` takes one tuple of positional arguments and returns one
+`ComparisonResults`. The comma in `(values,)` passes the whole list as one
+argument. Use `()` for no arguments or `(4.0, 2.0)` for two arguments.
 
-Timing excludes argument copying and skips cases where either function raises.
-It does not reset external state between repetitions.
+Each function receives a separate deep copy. `return_diff` covers unequal
+returns, a return versus an exception, and differences in exception type or
+message. `mutation_diff` compares the final arguments by position. An empty
+dictionary means the final values match, even if both functions changed them.
 
-## JSON reports
+## Generate cases from the CLI
 
-Export API results with:
+**Current limitation** — Both campaign engines stop at the first case because
+`Campaign.evaluate_case()` still calls `compare()` with the old `input_data`
+keyword. The examples above work independently. The timing helper also still
+expects the old batch result.
 
-```python
-from refcheck.reporting import write_json_report
+The CLI takes two function references, either `module:function` or
+`.\path\file.py:function`. It generates argument tuples from the original
+function's type annotations. Both functions must accept the same positional
+call. Generation supports fixed positional parameters, including those with
+defaults.
 
-write_json_report(results, "report.json")
-```
-
-Reports contain a schema version, summary counts, and each function's inputs,
-final argument state, return value or exception, and timings when measured.
-`return_diff` also covers exception differences; exceptions match only when their
-types and messages match. Mutation differences are keyed by argument position.
-`{}` means checked and equal; `null` means unavailable.
-
-NaN/infinity, tuples, and dictionaries with non-string keys use `$type` markers.
-Unsupported objects are recorded with their Python type and `repr`.
-
-## Replay a report
-
-New reports use schema version 2 and mark whether each case's starting inputs
-can be replayed. Replay supports null, booleans, integers, finite floats, strings,
-lists, and dictionaries with string keys. Tuples, non-finite floats, custom
-objects, and shared or circular container references are recorded for inspection
-but cannot be replayed yet. Ordinary dictionaries containing `$type` are replayed
-as dictionaries, never interpreted as Python-object descriptions.
+The CLI overwrites `config.json` in the current directory unless you set
+`CONFIG_FILE_PATH`. The following example uses a separate temporary file
+and requests up to three cases from Hypothesis.
 
 ```powershell
-# Every case, without generating new inputs.
-python -m refcheck.cli benchmarks.comparison_cases:double_original benchmarks.comparison_cases:double_changed --replay report.json
-
-# Cases marked different in the saved report; write fresh results separately.
-python -m refcheck.cli benchmarks.comparison_cases:double_original benchmarks.comparison_cases:double_changed --replay report.json --select different --output replayed.json
-
-# Specific cases, in the requested order.
-python -m refcheck.cli benchmarks.comparison_cases:double_original benchmarks.comparison_cases:double_changed --replay report.json --case case_1 --case case_3
+$env:CONFIG_FILE_PATH = (New-TemporaryFile).FullName
+python -m refcheck.cli benchmarks.comparison_cases:double_original benchmarks.comparison_cases:double_changed --engine hypothesis --max-cases 3 --output cases.jsonl
 ```
 
-`--select` accepts `all`, `different`, `match`, or `incomplete`. It cannot be
-combined with `--case`; repeat `--case` for multiple names. `--max-cases` is only
-for generation and cannot be combined with `--replay`.
+Hypothesis records differences and continues through its budget (default
+100 examples). HypoFuzz, the default engine, uses coverage to explore
+inputs and treats differences as test failures. Use **Ctrl+C** to stop it.
+`--max-cases` only applies to Hypothesis.
 
-Selection uses saved statuses, but outcomes are recalculated: a previously
-different case may now match. Unknown case names, empty status selections, and
-unsupported selected inputs produce errors rather than being silently skipped.
-An empty report replays zero cases. All selected inputs and argument counts are
-validated before executing targets. Version 1 reports lack replay metadata and
-must be regenerated before replay.
-
-Replay leaves the source file unchanged and refuses to write output over it.
-New output records the source report path and selected case names in
-`replay_source`. It restores argument values, not globals, randomness, databases,
-files, or other external state.
-
-The same path is available from Python:
-
-```python
-from refcheck.replay import load_replay_cases
-
-cases = load_replay_cases("report.json", status="different")
-results = compare(original, migrated, input_data=cases)
+```powershell
+python -m refcheck.cli benchmarks.comparison_cases:boundary_original benchmarks.comparison_cases:boundary_changed --engine hypofuzz --output boundary.jsonl
 ```
 
-## Current limits
+### Read the log
 
-- Only synchronous positional calls are supported. Generated calls reject
-  keyword-only parameters, `*args`, and `**kwargs`.
-- Mutation checks compare final argument values, including after exceptions.
-  They do not trace intermediate changes, object identity, or local variables.
-- Globals, environment variables, files, and other external state are not
-  isolated or compared.
-- Arguments and returns must support `deepcopy`. Generated callables are not
-  reliably supported for comparison and later timing.
-- Equality follows Python's rules, except two scalar float NaNs count as equal.
-  Arrays, custom equality, cyclic structures, and nested NaNs need further work.
-- Generated cases can miss differences. A matching run does not prove equivalence.
+The recorder appends one JSON object per evaluated case. Use a fresh output
+path for each run because numbering restarts at `case_1`. HypoFuzz can
+repeat an input while reproducing or simplifying a failure.
+
+```powershell
+Get-Content .\cases.jsonl -Tail 1 | ConvertFrom-Json | ConvertTo-Json -Depth 10
+```
+
+`original` and `migrated` contain the arguments before and after each call
+and either a return value or an exception. A case is `different` if either
+check finds a difference. Otherwise it is `match` if both checks completed
+or `incomplete` if mutation data is missing.
+
+## Limits
+
+Use synchronous functions with arguments and returns that support deep
+copying. refcheck compares final values, so it misses changes that a function
+undoes before returning. It runs both functions in the same process. Globals,
+files and databases can affect the second call and are outside the comparison.
 
 ## Tests
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
+
+The CLI tests use temporary directories. The HypoFuzz tests exercise the
+comparison assertions with known inputs without starting a dashboard.

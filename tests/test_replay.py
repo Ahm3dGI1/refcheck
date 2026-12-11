@@ -2,7 +2,8 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+
+from benchmarks.comparison_cases import boundary_changed, boundary_original
 
 from refcheck.checkers.compare import compare
 from refcheck.models import ComparisonResults, ExecutionResult
@@ -91,13 +92,8 @@ class ReplayTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.load(self.report(), status="different", case_names=["changed"])
 
-    def test_empty_report_does_not_trigger_generation(self):
-        inputs = self.load(build_report({}))
-        with patch(
-            "refcheck.execution.runner.generate_inputs_strategies",
-            side_effect=AssertionError("Generation must not run"),
-        ):
-            self.assertEqual(compare(lambda: None, lambda: None, input_data=inputs), {})
+    def test_empty_report_has_no_cases(self):
+        self.assertEqual(self.load(build_report({})), {})
 
     def test_no_status_matches_is_an_error(self):
         report = build_report({"same": case_result([1])})
@@ -143,6 +139,25 @@ class ReplayTests(unittest.TestCase):
         result.execution_Result_original.value = {1, 2}
         self.assertEqual(self.load(build_report({"case": result})), {"case": [1]})
 
+    def test_replaying_differences_against_a_fix_recomputes_the_outcome(self):
+        def fixed(value):
+            return value >= 0
+
+        results = {
+            "negative": compare(boundary_original, boundary_changed, (-1,)),
+            "boundary": compare(boundary_original, boundary_changed, (0,)),
+            "positive": compare(boundary_original, boundary_changed, (1,)),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "before.json"
+            write_json_report(results, path)
+            selected = load_replay_cases(path, status="different")
+            result = compare(boundary_original, fixed, tuple(selected["boundary"]))
+
+        self.assertEqual(selected, {"boundary": [0]})
+        self.assertFalse(result.return_diff)
+        self.assertIs(result.execution_Result_migrated.value, True)
+
     def test_replay_uses_starting_arguments_and_reproduces_mutation_difference(self):
         def in_place(values):
             values.sort()
@@ -151,21 +166,17 @@ class ReplayTests(unittest.TestCase):
         def copied(values):
             return sorted(values)
 
-        original = compare(in_place, copied, {"sort": [[3, 1, 2]]})
+        original = compare(in_place, copied, ([3, 1, 2],))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "report.json"
-            write_json_report(original, path)
+            write_json_report({"sort": original}, path)
             source = path.read_bytes()
             inputs = load_replay_cases(path)
-            with patch(
-                "refcheck.execution.runner.generate_inputs_strategies",
-                side_effect=AssertionError("Generation must not run"),
-            ):
-                replayed = compare(in_place, copied, input_data=inputs)
+            replayed = compare(in_place, copied, tuple(inputs["sort"]))
             self.assertEqual(path.read_bytes(), source)
 
         self.assertEqual(inputs, {"sort": [[3, 1, 2]]})
-        self.assertEqual(replayed["sort"].mutation_diff, original["sort"].mutation_diff)
+        self.assertEqual(replayed.mutation_diff, original.mutation_diff)
 
     def test_malformed_reports_are_rejected(self):
         for report in (

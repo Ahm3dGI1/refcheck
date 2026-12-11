@@ -1,6 +1,8 @@
 import unittest
 from unittest.mock import patch
 
+from benchmarks.comparison_cases import reject_equivalent, reject_original
+
 from refcheck.checkers.compare import compare_with_performance
 from refcheck.checkers.performance import get_performance
 
@@ -45,10 +47,19 @@ class PerformanceTests(unittest.TestCase):
             result = compare_with_performance(
                 lambda value: value + 1,
                 lambda value: value + 1,
-                {"case": [7]},
+                (7,),
                 num_executions=1,
-            )["case"]
+            )
 
         self.assertFalse(result.return_diff)
         self.assertEqual(result.performance_original, 2.0)
         self.assertEqual(result.performance_migrated, 3.0)
+
+    def test_exception_cases_are_not_timed(self):
+        result = compare_with_performance(
+            reject_original, reject_equivalent, (1,), num_executions=2
+        )
+
+        self.assertFalse(result.return_diff)
+        self.assertIsNone(result.performance_original)
+        self.assertIsNone(result.performance_migrated)

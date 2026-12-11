@@ -29,9 +29,9 @@ class ReportingTests(unittest.TestCase):
         def copied(values):
             return sorted(values)
 
-        results = compare(in_place, copied, {"sort": [[3, 1, 2]]})
+        result = compare(in_place, copied, ([3, 1, 2],))
         report = build_report(
-            results,
+            {"sort": result},
             original_reference="example:in_place",
             migrated_reference="example:copied",
         )
@@ -39,10 +39,12 @@ class ReportingTests(unittest.TestCase):
 
         self.assertEqual(report["schema_version"], 2)
         self.assertEqual(report["functions"]["original"], "example:in_place")
+        self.assertEqual(report["functions"]["migrated"], "example:copied")
         self.assertEqual(
             report["summary"],
             {"total_cases": 1, "different_cases": 1, "incomplete_cases": 0},
         )
+        self.assertEqual(case["name"], "sort")
         self.assertEqual(case["status"], "different")
         self.assertEqual(case["original"]["arguments_before"], [[3, 1, 2]])
         self.assertEqual(case["original"]["arguments_after"], [[1, 2, 3]])
@@ -53,15 +55,14 @@ class ReportingTests(unittest.TestCase):
             case["mutation_diff"],
             {"0": {"original_value": [1, 2, 3], "migrated_value": [3, 1, 2]}},
         )
-        self.assertEqual(
-            results["sort"].execution_Result_original.arguments, ([3, 1, 2],)
-        )
+        self.assertEqual(result.execution_Result_original.arguments, ([3, 1, 2],))
 
     def test_exception_is_distinct_from_successful_none_return(self):
         def raises(value):
             raise ValueError("invalid")
 
-        report = build_report(compare(raises, lambda value: None, {"case": [1]}))
+        result = compare(raises, lambda value: None, (1,))
+        report = build_report({"case": result})
         case = report["cases"][0]
 
         self.assertEqual(case["original"]["outcome"], "exception")

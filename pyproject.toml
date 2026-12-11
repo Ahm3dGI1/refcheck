@@ -7,10 +7,11 @@ name = "refcheck"
 version = "0.1.0"
 description = "Compare function behavior, performance, and mutations."
 readme = "readme.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "hypothesis[fuzz]==6.173.2",
 ]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

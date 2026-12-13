@@ -94,8 +94,9 @@ CASES = [
 ]
 
 
-if __name__ == "__main__":
-    for label, original, migrated, examples in CASES:
+def run_cases(cases):
+    """Run each fixed input through the same comparison used by campaigns."""
+    for label, original, migrated, examples in cases:
         print(f"\n{label}")
         for inputs in examples:
             result = compare(original, migrated, inputs)
@@ -107,4 +108,12 @@ if __name__ == "__main__":
                 status = "INCOMPLETE"
             else:
                 status = "MATCH"
+                before = result.execution_Result_original.value
+                after = result.execution_Result_migrated.value
+                if type(before) is not type(after):
+                    status += f" (equal values, {type(before).__name__} vs {type(after).__name__})"
             print(f"  {inputs!r}  {status}")
+
+
+if __name__ == "__main__":
+    run_cases(CASES)

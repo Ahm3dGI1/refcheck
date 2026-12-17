@@ -6,13 +6,14 @@ from refcheck.value_comparison import values_differ
 
 @dataclass
 class ExecutionResult:
-    """One call's starting arguments and return value or exception."""
+    """One call's outcome and snapshots. None means a snapshot was unavailable."""
 
     arguments: tuple[Any, ...]
     arguments_after: tuple[Any, ...] | None = None
     value: Any = None
     exception_type: type[Exception] | None = None
     exception_message: str | None = None
+    globals: dict[str, Any] | None = None
 
 
 class ComparisonResults:

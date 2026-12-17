@@ -63,8 +63,9 @@ argument copying. If either initial call raises, both timings are `None`.
 
 ## Generate cases from the CLI
 
-The CLI takes two function references, either `module:function` or
-`.\path\file.py:function`. It generates argument tuples from the original
+Pass the original function first and the migrated function second. Each
+reference can be `module:function` or `.\path\file.py:function`.
+The CLI generates argument tuples from the original
 function's type annotations. Both functions must accept the same positional
 call. Generation supports fixed positional parameters, including those with
 defaults.

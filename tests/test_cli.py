@@ -109,6 +109,8 @@ class CliTests(unittest.TestCase):
         process = self.run_cli()
         self.assertEqual(process.returncode, 2)
         self.assertIn("usage:", process.stderr)
+        self.assertIn("original_func_path", process.stderr)
+        self.assertIn("migrated_func_path", process.stderr)
 
 
 class ConsoleSummaryTests(unittest.TestCase):

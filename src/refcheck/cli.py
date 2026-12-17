@@ -39,7 +39,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "original_func_path", help="Original module:function or file.py:function"
     )
     parser.add_argument(
-        "modified_func_path", help="Migrated module:function or file.py:function"
+        "migrated_func_path", help="Migrated module:function or file.py:function"
     )
     parser.add_argument(
         "--output",
@@ -68,7 +68,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     config = CampaignConfig(
         original_function_path=options.original_func_path,
-        migrated_function_path=options.modified_func_path,
+        migrated_function_path=options.migrated_func_path,
         engine=options.engine,
         max_cases=options.max_cases or 100,
         output_report_path=str(options.output),
